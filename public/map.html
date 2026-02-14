@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>OSM Map with Routing & Distance</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <!-- Leaflet CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet/dist/leaflet.css"
+  />
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+    }
+    #map {
+      width: 100%;
+      height: 100vh;
+    }
+    .info-box {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: white;
+      padding: 10px 16px;
+      border-radius: 6px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+      font-family: Arial, sans-serif;
+      z-index: 1000;
+    }
+  </style>
+</head>
+
+<body>
+
+<div id="map"></div>
+<div class="info-box" id="info">Enter locations to calculate route</div>
+
+<script>
+  const apiKey =
+    "eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjJiNDc0MTdlZDE4MTQ5ZmE5ODFjMmQwYzFhYmEzZDgwIiwiaCI6Im11cm11cjY0In0=";
+
+  const map = L.map("map").setView([11.625, 78.1474], 13);
+
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: "&copy; OpenStreetMap contributors"
+  }).addTo(map);
+
+  let routeLayer;
+  let markers = [];
+
+  async function geocode(address) {
+    const res = await fetch(
+      `https://api.openrouteservice.org/geocode/search?api_key=${apiKey}&text=${encodeURIComponent(address)}`
+    );
+    const data = await res.json();
+
+    if (data.features && data.features.length > 0) {
+      const [lng, lat] = data.features[0].geometry.coordinates;
+      return [lat, lng];
+    } else {
+      alert("Address not found: " + address);
+      throw "Geocoding failed";
+    }
+  }
+
+  async function route() {
+    try {
+      const startAddress = prompt("Enter Start Address");
+      const endAddress = prompt("Enter Destination Address");
+
+      if (!startAddress || !endAddress) return;
+
+      markers.forEach(m => map.removeLayer(m));
+      if (routeLayer) map.removeLayer(routeLayer);
+
+      const startLatLng = await geocode(startAddress);
+      const endLatLng = await geocode(endAddress);
+
+      markers.push(L.marker(startLatLng).addTo(map).bindPopup("Start"));
+      markers.push(L.marker(endLatLng).addTo(map).bindPopup("Destination"));
+
+      const startStr = `${startLatLng[1]},${startLatLng[0]}`;
+      const endStr = `${endLatLng[1]},${endLatLng[0]}`;
+
+      const res = await fetch(
+        `https://api.openrouteservice.org/v2/directions/driving-car?api_key=${apiKey}&start=${startStr}&end=${endStr}`
+      );
+      const routeData = await res.json();
+
+      const coords = routeData.features[0].geometry.coordinates;
+      const latlngs = coords.map(c => [c[1], c[0]]);
+
+      routeLayer = L.polyline(latlngs, {
+        color: "blue",
+        weight: 5
+      }).addTo(map);
+
+      map.fitBounds(routeLayer.getBounds());
+
+      const segment = routeData.features[0].properties.segments[0];
+      const distanceKm = (segment.distance / 1000).toFixed(2);
+      const durationMin = (segment.duration / 60).toFixed(1);
+
+      document.getElementById("info").innerHTML = `
+        <b>Distance:</b> ${distanceKm} km <br>
+        <b>Estimated Time:</b> ${durationMin} mins
+      `;
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  route();
+</script>
+
+</body>
+</html>
